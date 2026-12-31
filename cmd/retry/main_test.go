@@ -23,6 +23,9 @@ package main_test
 import (
 	"bytes"
 	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -127,6 +130,55 @@ var _ = Describe("Retry tool", func() {
 
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("cannot parse"))
+		})
+
+		It("should not consume standard input if the command does not read it", func() {
+			r, w, err := os.Pipe()
+			Expect(err).ToNot(HaveOccurred())
+			defer r.Close()
+
+			const input = "one\ntwo\nthree\n"
+			_, err = w.WriteString(input)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(w.Close()).To(Succeed())
+
+			Expect(that(
+				withInput(r),
+				retry("true"),
+			)).To(Succeed())
+
+			remaining, err := io.ReadAll(r)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(string(remaining)).To(Equal(input))
+		})
+
+		It("should replay seekable standard input on every attempt", func() {
+			dir := GinkgoT().TempDir()
+			const input = "hello\nworld\n"
+
+			inputFile, err := os.Create(filepath.Join(dir, "input.txt"))
+			Expect(err).ToNot(HaveOccurred())
+			defer inputFile.Close()
+
+			_, err = inputFile.WriteString(input)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = inputFile.Seek(0, io.SeekStart)
+			Expect(err).ToNot(HaveOccurred())
+
+			outputFile := filepath.ToSlash(filepath.Join(dir, "output.txt"))
+			markerFile := filepath.ToSlash(filepath.Join(dir, "attempted"))
+
+			script := `cat >> "$1"; if [ ! -e "$2" ]; then touch "$2"; exit 1; fi`
+			Expect(that(
+				withInput(inputFile),
+				withEnvVar(RetryDelay, "1ms"),
+				withEnvVar(RetryAttempts, "2"),
+				retry("sh", "-c", script, "sh", outputFile, markerFile),
+			)).To(Succeed())
+
+			data, err := os.ReadFile(outputFile)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(string(data)).To(Equal(input + input))
 		})
 
 		It("should cancel the execution if the context is canceled", func() {
