@@ -9,7 +9,7 @@
 
 Tool to retry a command in case it fails. Prepend `retry` to your command and it will retry the command in case of an exit code other than zero.
 
-Please note, in case data is piped into the tool, `retry` will read and buffer any data from standard input and reuse it with every other attempt.
+Standard input is passed to the command unchanged and is only read when the command actually reads it, so `retry` can be used inside a loop that reads from the same input stream. If standard input is seekable, such as a redirected file, it is rewound before every attempt so the command sees the same data again. Piped input cannot be rewound, so a retry continues with whatever is left in the pipe.
 
 ![retry](.docs/example.png?raw=true "example usage of retry")
 

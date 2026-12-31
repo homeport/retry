@@ -21,7 +21,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"html/template"
@@ -184,14 +183,14 @@ func Execute(ctx context.Context) (err error) {
 		return fmt.Errorf("no command specified")
 	}
 
-	// In case data was piped into this process, mark that the input needs to
-	// be buffered internally so that it can be used multiple times
-	var buffer []byte
-	var bufferStdin bool
-	if bufferStdin = !term.IsTerminal(int(os.Stdin.Fd())); bufferStdin {
-		buffer, err = io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
+	// Standard input is handed to the command as-is, so that data is only read
+	// when the command actually reads it and remains untouched otherwise. If
+	// the input is seekable (for example a redirected file), remember the
+	// starting position so that every attempt sees the same input.
+	var stdinOffset int64 = -1
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		if offset, err := os.Stdin.Seek(0, io.SeekCurrent); err == nil {
+			stdinOffset = offset
 		}
 	}
 
@@ -200,13 +199,14 @@ func Execute(ctx context.Context) (err error) {
 	var cmdName, cmdArgs = args[0], args[1:]
 	return retry.Do(
 		func() error {
-			var in io.Reader = os.Stdin
-			if bufferStdin {
-				in = bytes.NewReader(buffer)
+			if stdinOffset >= 0 {
+				// Rewind to replay the input. If this fails, the attempt
+				// simply continues from the current position.
+				_, _ = os.Stdin.Seek(stdinOffset, io.SeekStart)
 			}
 
 			command := exec.CommandContext(ctx, cmdName, cmdArgs...)
-			command.Stdin = in
+			command.Stdin = os.Stdin
 			command.Stdout = os.Stdout
 			command.Stderr = os.Stderr
 

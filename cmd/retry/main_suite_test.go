@@ -39,6 +39,7 @@ func TestRetry(t *testing.T) {
 
 type settings struct {
 	ctx     context.Context
+	input   *os.File
 	output  io.Writer
 	args    []string
 	envVars map[string]string
@@ -55,6 +56,12 @@ func retry(args ...string) testOption {
 func withEnvVar(key, val string) testOption {
 	return func(s *settings) {
 		s.envVars[key] = val
+	}
+}
+
+func withInput(r *os.File) testOption {
+	return func(s *settings) {
+		s.input = r
 	}
 }
 
@@ -84,6 +91,10 @@ func that(options ...testOption) error {
 	var cfg = settings{envVars: map[string]string{}}
 	for _, option := range options {
 		option(&cfg)
+	}
+
+	if cfg.input != nil {
+		os.Stdin = cfg.input
 	}
 
 	if cfg.ctx == nil {
