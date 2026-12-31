@@ -5,7 +5,7 @@ go 1.26.7
 require (
 	github.com/avast/retry-go/v4 v4.7.0
 	github.com/onsi/ginkgo/v2 v2.40.4
-	github.com/onsi/gomega v1.47.5
+	github.com/onsi/gomega v1.47.6
 	golang.org/x/term v0.49.0
 )
 
